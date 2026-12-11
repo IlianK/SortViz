@@ -5,6 +5,8 @@ It measures how long each algorithm really takes, counts comparisons and array
 accesses, shows each algorithm's pseudocode with the current line highlighted,
 and lets algorithms race each other on the same input.
 
+![Quick Sort in the single view, with the pseudocode drawer open](docs/images/single-view.png)
+
 ## Features
 
 - 13 algorithms, animated one small step at a time
@@ -110,6 +112,8 @@ or a low speed to follow along.
 its lane's dropdown. **Compare all** races all 12 (without Bogo Sort) in a 3×4
 grid, basic sorts on top. Click the button again to return to the single view.
 
+![Compare all after a race: every algorithm ranked by operations](docs/images/compare-all.png)
+
 Lanes are paced by *operations* (comparisons + array accesses), since steps
 differ in size between algorithms. One shared clock gives every lane the same
 operation budget per frame; if the computer can't keep up, the whole race
@@ -149,6 +153,7 @@ caching, replacing outdated requests and dropping results that arrive late.
 | `soundengine.*` | Tone generator (only built with Qt Multimedia) |
 | `mainwindow.*` | Toolbar, sidebar and switching between views |
 | `tests/` | Qt Test suite run by ctest |
+| `docs/images/` | Screenshots used in this README |
 
 ## Adding an algorithm
 
