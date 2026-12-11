@@ -13,4 +13,7 @@ QStringList keys();
 // Creates the algorithm for 'key', or nullptr if the key is unknown.
 std::unique_ptr<Algorithm> create(const QString &key);
 
+// Human-readable name, e.g. "Bubble Sort" for "BubbleSort".
+QString displayName(const QString &key);
+
 }

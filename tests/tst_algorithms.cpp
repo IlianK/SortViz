@@ -1,6 +1,7 @@
 // Correctness tests for every algorithm in AlgorithmRegistry.
 // Run with:  ctest --test-dir build/Release --output-on-failure
 #include "algorithms/algorithmregistry.h"
+#include "sorttimer.h"
 
 #include <QtTest>
 #include <QRandomGenerator>
@@ -56,6 +57,9 @@ private slots:
     void sortsCorrectly_data();
     void sortsCorrectly();
     void restartResetsState();
+    void sortTimerMeasures();
+    void sortTimerLimitsAndAborts();
+    void sortTimerAsyncCacheAndReplace();
 };
 
 void TestAlgorithms::registryIsComplete()
@@ -89,6 +93,17 @@ void TestAlgorithms::sortsCorrectly_data()
                         .arg(key).arg(n).arg(patternName(p)).toUtf8();
                 QTest::newRow(row.constData()) << key << n << p;
             }
+        }
+    }
+
+    // The largest input the app allows, for the algorithms that can handle it
+    const QStringList quadratic = {"BubbleSort", "InsertionSort", "SelectionSort",
+                                   "CocktailShakerSort", "GnomeSort", "BogoSort"};
+    for (const QString &key : AlgorithmRegistry::keys()) {
+        if (quadratic.contains(key)) continue;
+        for (Pattern p : {Pattern::Random, Pattern::Reversed, Pattern::Duplicates}) {
+            const QByteArray row = QString("%1/n=100000/%2").arg(key, patternName(p)).toUtf8();
+            QTest::newRow(row.constData()) << key << 100000 << p;
         }
     }
 }
@@ -162,6 +177,75 @@ void TestAlgorithms::restartResetsState()
         QVERIFY2(done, qPrintable(key));
         QVERIFY2(data == expected, qPrintable(key + ": wrong result after restart"));
     }
+}
+
+void TestAlgorithms::sortTimerMeasures()
+{
+    const QVector<int> input = makeInput(2000, Pattern::Random, 7);
+    const SortTiming quick = SortTimer::measureNow("QuickSort", input, SortTimer::kLimitNs);
+    const SortTiming bubble = SortTimer::measureNow("BubbleSort", input, SortTimer::kLimitNs);
+    QVERIFY(!quick.timedOut && quick.ms > 0.0);
+    QVERIFY(!bubble.timedOut);
+    QVERIFY2(bubble.ms > 5 * quick.ms, qPrintable(QString("bubble %1 ms, quick %2 ms").arg(bubble.ms).arg(quick.ms)));
+
+    QCOMPARE(SortTimer::format({0.183, false}), QString::fromUtf8("183 µs"));
+    QCOMPARE(SortTimer::format({12.44, false}), QString("12.4 ms"));
+    QCOMPARE(SortTimer::format({1234.0, false}), QString("1.23 s"));
+    QCOMPARE(SortTimer::format({2000.0, true}), QString("> 2 s"));
+}
+
+void TestAlgorithms::sortTimerLimitsAndAborts()
+{
+    const QVector<int> input = makeInput(14, Pattern::Reversed, 1);
+    QElapsedTimer clock;
+    clock.start();
+    const SortTiming bogo = SortTimer::measureNow("BogoSort", input, 50'000'000);
+    QVERIFY(bogo.timedOut);
+    QVERIFY(clock.elapsed() < 1000);
+
+    std::atomic_bool abort{true};
+    clock.restart();
+    const SortTiming aborted = SortTimer::measureNow("BogoSort", input, SortTimer::kLimitNs, &abort);
+    QVERIFY(!aborted.timedOut);
+    QVERIFY(clock.elapsed() < 100);
+}
+
+void TestAlgorithms::sortTimerAsyncCacheAndReplace()
+{
+    QObject receiver;
+    const QVector<int> slow = makeInput(3000, Pattern::Reversed, 3);
+    const QVector<int> fast = makeInput(500, Pattern::Random, 4);
+
+    // A newer request replaces the older one: only the second answer arrives
+    QStringList answers;
+    SortTimer::instance().measure(&receiver, "InsertionSort", slow, [&](SortTiming) { answers << "slow"; });
+    SortTimer::instance().measure(&receiver, "MergeSort", fast, [&](SortTiming) { answers << "fast"; });
+    QTRY_COMPARE_WITH_TIMEOUT(answers, QStringList{"fast"}, 5000);
+    QTest::qWait(200);
+    QCOMPARE(answers, QStringList{"fast"});
+
+    // The same request again is answered from the cache, synchronously
+    bool immediate = false;
+    SortTimer::instance().measure(&receiver, "MergeSort", fast, [&](SortTiming) { immediate = true; });
+    QVERIFY(immediate);
+
+    // A result already posted is dropped when a newer request came in meanwhile
+    QStringList late;
+    SortTimer::instance().measure(&receiver, "QuickSort", makeInput(300, Pattern::Random, 5),
+                                  [&](SortTiming) { late << "old"; });
+    QThread::msleep(300);   // finished and posted, but not yet delivered
+    SortTimer::instance().measure(&receiver, "HeapSort", makeInput(400, Pattern::Random, 6),
+                                  [&](SortTiming) { late << "new"; });
+    QTRY_COMPARE_WITH_TIMEOUT(late, QStringList{"new"}, 5000);
+    QTest::qWait(100);
+    QCOMPARE(late, QStringList{"new"});
+
+    // Cancelled requests never call back
+    bool called = false;
+    SortTimer::instance().measure(&receiver, "SelectionSort", slow, [&](SortTiming) { called = true; });
+    SortTimer::instance().cancel(&receiver);
+    QTest::qWait(300);
+    QVERIFY(!called);
 }
 
 QTEST_GUILESS_MAIN(TestAlgorithms)

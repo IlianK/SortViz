@@ -60,6 +60,10 @@ set(PROJECT_SOURCES
     codeview.h
     codedrawer.cpp
     codedrawer.h
+    raceview.cpp
+    raceview.h
+    sorttimer.cpp
+    sorttimer.h
     ${ALGORITHM_SOURCES}
     resources/resource.qrc
 )
@@ -101,7 +105,7 @@ option(SORTVIZ_BUILD_TESTS "Build the algorithm correctness tests" ON)
 if(SORTVIZ_BUILD_TESTS)
     enable_testing()
     find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Test)
-    add_executable(tst_algorithms tests/tst_algorithms.cpp ${ALGORITHM_SOURCES})
+    add_executable(tst_algorithms tests/tst_algorithms.cpp sorttimer.cpp sorttimer.h ${ALGORITHM_SOURCES})
     target_include_directories(tst_algorithms PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(tst_algorithms PRIVATE
         Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_MAJOR}::Test)

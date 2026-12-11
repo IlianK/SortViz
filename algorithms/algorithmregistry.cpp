@@ -14,34 +14,40 @@
 #include "radixsort_msd.h"
 
 #include <functional>
-#include <utility>
 #include <vector>
 
 namespace {
 using Factory = std::function<std::unique_ptr<Algorithm>()>;
 
+struct Entry {
+    QString key;
+    QString displayName;
+    Factory create;
+};
+
 template <class T>
-std::pair<QString, Factory> entry(const char *key)
+Entry entry(const char *key, const char *displayName)
 {
-    return {QString::fromLatin1(key), [] { return std::make_unique<T>(); }};
+    return {QString::fromLatin1(key), QString::fromLatin1(displayName),
+            [] { return std::make_unique<T>(); }};
 }
 
-const std::vector<std::pair<QString, Factory>> &registry()
+const std::vector<Entry> &registry()
 {
-    static const std::vector<std::pair<QString, Factory>> list = {
-        entry<BubbleSort>("BubbleSort"),
-        entry<InsertionSort>("InsertionSort"),
-        entry<SelectionSort>("SelectionSort"),
-        entry<CocktailShakerSort>("CocktailShakerSort"),
-        entry<GnomeSort>("GnomeSort"),
-        entry<ShellSort>("ShellSort"),
-        entry<QuickSort>("QuickSort"),
-        entry<MergeSort>("MergeSort"),
-        entry<HeapSort>("HeapSort"),
-        entry<BitonicSort>("BitonicSort"),
-        entry<BogoSort>("BogoSort"),
-        entry<RadixSortLSD>("RadixSortLSD"),
-        entry<RadixSortMSD>("RadixSortMSD"),
+    static const std::vector<Entry> list = {
+        entry<BubbleSort>("BubbleSort", "Bubble Sort"),
+        entry<InsertionSort>("InsertionSort", "Insertion Sort"),
+        entry<SelectionSort>("SelectionSort", "Selection Sort"),
+        entry<CocktailShakerSort>("CocktailShakerSort", "Cocktail Shaker Sort"),
+        entry<GnomeSort>("GnomeSort", "Gnome Sort"),
+        entry<ShellSort>("ShellSort", "Shell Sort"),
+        entry<QuickSort>("QuickSort", "Quick Sort"),
+        entry<MergeSort>("MergeSort", "Merge Sort"),
+        entry<HeapSort>("HeapSort", "Heap Sort"),
+        entry<BitonicSort>("BitonicSort", "Bitonic Sort"),
+        entry<BogoSort>("BogoSort", "Bogo Sort"),
+        entry<RadixSortLSD>("RadixSortLSD", "Radix Sort (LSD)"),
+        entry<RadixSortMSD>("RadixSortMSD", "Radix Sort (MSD)"),
     };
     return list;
 }
@@ -51,14 +57,22 @@ QStringList AlgorithmRegistry::keys()
 {
     QStringList result;
     for (const auto &e : registry())
-        result << e.first;
+        result << e.key;
     return result;
 }
 
 std::unique_ptr<Algorithm> AlgorithmRegistry::create(const QString &key)
 {
     for (const auto &e : registry())
-        if (e.first == key)
-            return e.second();
+        if (e.key == key)
+            return e.create();
     return nullptr;
+}
+
+QString AlgorithmRegistry::displayName(const QString &key)
+{
+    for (const auto &e : registry())
+        if (e.key == key)
+            return e.displayName;
+    return key;
 }

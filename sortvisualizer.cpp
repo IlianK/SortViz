@@ -3,6 +3,7 @@
 #include "algorithms/algorithmregistry.h"
 #include "algorithms/bubblesort.h"
 #include "soundengine.h"
+#include "sorttimer.h"
 
 #include <QPainter>
 #include <algorithm>
@@ -41,22 +42,36 @@ SortVisualizer::SortVisualizer(QWidget *parent)
 
 SortVisualizer::~SortVisualizer()
 {
+    SortTimer::instance().cancel(this);
     if (timer) timer->stop();
 }
 
-double SortVisualizer::elapsedMs() const
+void SortVisualizer::showEvent(QShowEvent *event)
 {
-    if (state == State::Running && elapsed.isValid())
-        return pausedElapsedMs + elapsed.nsecsElapsed() / 1e6;  // ns -> ms
-    return pausedElapsedMs;
+    QWidget::showEvent(event);
+    SortTimer::instance().prioritize(this);   // became visible: time it next
 }
 
-void SortVisualizer::generateValues(int size, InputPreset preset)
+void SortVisualizer::requestSortTime()
+{
+    if (!algo) return;
+    timingKnown = false;
+    sortTimeText = QString::fromUtf8("measuring…");
+    emit sortTimeChanged(sortTimeText);
+    SortTimer::instance().measure(this, algoKey, baselineValues, [this](SortTiming t) {
+        timing = t;
+        timingKnown = true;
+        sortTimeText = SortTimer::format(t);
+        emit sortTimeChanged(sortTimeText);
+    }, isVisible());   // what's on screen is timed first
+}
+
+QVector<int> SortVisualizer::makeInput(int size, InputPreset preset)
 {
     if (size <= 0) size = 150;
     QRandomGenerator *rng = QRandomGenerator::global();
 
-    values.resize(size);
+    QVector<int> values(size);
     for (int i = 0; i < size; ++i)
         values[i] = i + 1;
 
@@ -95,9 +110,35 @@ void SortVisualizer::generateValues(int size, InputPreset preset)
         break;
     }
 
-    baselineValues = values;
-    maxValue = qMax(1, *std::max_element(values.cbegin(), values.cend()));
+    return values;
+}
+
+void SortVisualizer::generateValues(int size, InputPreset preset)
+{
+    setInput(makeInput(size, preset));
+}
+
+void SortVisualizer::setInput(const QVector<int> &input)
+{
+    baselineValues = input;
+    maxValue = input.isEmpty() ? 1 : qMax(1, *std::max_element(input.cbegin(), input.cend()));
     restart();
+    requestSortTime();
+}
+
+qint64 SortVisualizer::operations() const
+{
+    return comparisons() + accesses();
+}
+
+qint64 SortVisualizer::comparisons() const
+{
+    return algo ? algo->comparisons() : 0;
+}
+
+qint64 SortVisualizer::accesses() const
+{
+    return algo ? algo->accesses() : 0;
 }
 
 void SortVisualizer::play()
@@ -110,7 +151,6 @@ void SortVisualizer::play()
 
     stepBudget = 0.0;
     frameClock.start();
-    elapsed.start();
     setState(State::Running);
     timer->start();
 }
@@ -119,8 +159,6 @@ void SortVisualizer::pause()
 {
     if (state != State::Running) return;
     timer->stop();
-    pausedElapsedMs += elapsed.nsecsElapsed() / 1e6;
-    elapsed.invalidate();
     setState(State::Paused);
     emitStats();
 }
@@ -133,7 +171,6 @@ void SortVisualizer::stepOnce()
     if (state == State::Verifying || state == State::Done)
         return;   // nothing left to step
 
-    // Manual steps are not timed: Time only measures animated playback
     touched.clear();
     const bool done = algo->step();
     playTouchedTones();
@@ -157,8 +194,6 @@ void SortVisualizer::restart()
 void SortVisualizer::resetRun()
 {
     if (timer) timer->stop();
-    elapsed.invalidate();
-    pausedElapsedMs = 0.0;
     stepBudget = 0.0;
     touched.clear();
     verifyIndex = 0;
@@ -200,8 +235,10 @@ void SortVisualizer::setStepsPerSecond(double sps)
 
 void SortVisualizer::chooseAlgorithm(const QString &name)
 {
-    std::unique_ptr<Algorithm> next = AlgorithmRegistry::create(name.trimmed());
+    algoKey = name.trimmed();
+    std::unique_ptr<Algorithm> next = AlgorithmRegistry::create(algoKey);
     if (!next) {
+        algoKey = "BubbleSort";
         QMessageBox::warning(this,
                              "Unknown Algorithm",
                              QString("The algorithm \"%1\" is not available.\n"
@@ -223,6 +260,7 @@ void SortVisualizer::attachAlgorithm(std::unique_ptr<Algorithm> alg)
 
     // Every algorithm starts from the same shuffled input, so runs can be compared
     restart();
+    requestSortTime();
 }
 
 void SortVisualizer::onTick()
@@ -237,24 +275,49 @@ void SortVisualizer::onTick()
 
 void SortVisualizer::runSteps()
 {
-    if (!algo) return;
+    if (!algo || externalClock) return;
 
-    // How many steps are due since the last frame (supports < 1 step per frame)
+    // Budget since the last frame, in steps or (when racing) in operations
     const double dtMs = qMin<double>(frameClock.restart(), 100.0);
-    stepBudget += stepsPerSecond * dtMs / 1000.0;
-    const qint64 due = qint64(stepBudget);
-    if (due <= 0) return;
-    stepBudget -= due;
+    const double rate = paceByOperations ? stepsPerSecond * kOperationsPerStep : stepsPerSecond;
+    stepBudget += rate * dtMs / 1000.0;
+    spendBudget(true);
+}
+
+void SortVisualizer::advance(double budget)
+{
+    if (!algo || state != State::Running) return;
+    stepBudget += budget;
+    spendBudget(false);   // the race clock keeps the frame time in check
+}
+
+void SortVisualizer::stepBy(double budget)
+{
+    if (!algo) return;
+    if (state == State::Running)
+        pause();
+    if (isFinished()) return;
+    setState(State::Paused);
+    stepBudget = budget;
+    spendBudget(false);
+}
+
+void SortVisualizer::spendBudget(bool limitFrameTime)
+{
+    if (stepBudget < 1.0) return;
 
     QElapsedTimer frameWork;
     frameWork.start();
 
     bool done = false;
-    for (qint64 s = 0; s < due; ++s) {
+    for (qint64 s = 1; stepBudget >= 1.0; ++s) {
         touched.clear();             // only highlight the latest step
+        const qint64 before = operations();
         done = algo->step();
+        // Steps that only move internal state (no comparison or access) are free
+        stepBudget -= paceByOperations ? double(operations() - before) : 1.0;
         if (done) break;
-        if ((s & 63) == 63 && frameWork.nsecsElapsed() > kMaxStepTimePerFrameNs) {
+        if (limitFrameTime && (s & 63) == 0 && frameWork.nsecsElapsed() > kMaxStepTimePerFrameNs) {
             stepBudget = 0.0;        // can't keep up: drop the backlog
             break;
         }
@@ -262,11 +325,8 @@ void SortVisualizer::runSteps()
 
     playTouchedTones();
 
-    if (done) {
-        pausedElapsedMs += elapsed.nsecsElapsed() / 1e6;
-        elapsed.invalidate();
+    if (done)
         startVerification();
-    }
 
     emitStats();
     update();
@@ -314,8 +374,7 @@ QStringList SortVisualizer::pseudocode() const
 void SortVisualizer::emitStats()
 {
     emit codeLineChanged(algo ? algo->currentLine() : -1);
-    emit statsUpdated(elapsedMs(),
-                      algo ? algo->comparisons() : 0,
+    emit statsUpdated(algo ? algo->comparisons() : 0,
                       algo ? algo->accesses() : 0);
 }
 
@@ -354,11 +413,23 @@ void SortVisualizer::paintEvent(QPaintEvent *)
     };
 
     const bool verifying = (state == State::Verifying || state == State::Done);
-    for (int i = 0; i < n; ++i) {
-        QColor c = kBar;
-        if (verifying && i < verifyIndex)
-            c = kVerified;
-        p.fillRect(barRect(i), c);
+    if (n <= w) {
+        for (int i = 0; i < n; ++i)
+            p.fillRect(barRect(i), verifying && i < verifyIndex ? kVerified : kBar);
+    } else {
+        // More bars than pixels: one line per column showing its tallest bar (same look, w draws instead of n).
+        // Bar i lands in column i*w/n, so column x holds bars [ceil(x*n/w), ceil((x+1)*n/w))
+        auto firstBar = [&](int x) { return int((qint64(x) * n + w - 1) / w); };
+        for (int x = 0; x < w; ++x) {
+            const int i0 = firstBar(x);
+            const int i1 = qMin(n, firstBar(x + 1));
+            if (i0 >= i1) continue;
+            int tallest = values[i0];
+            for (int i = i0 + 1; i < i1; ++i)
+                tallest = qMax(tallest, values[i]);
+            const int bh = qMax(1, int(qint64(tallest) * usableH / maxValue));
+            p.fillRect(x, h - bh, 1, bh, verifying && i0 < verifyIndex ? kVerified : kBar);
+        }
     }
 
     // Highlights are drawn last so they stay visible when bars overlap

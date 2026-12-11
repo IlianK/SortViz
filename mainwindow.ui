@@ -695,7 +695,7 @@
                     <number>50</number>
                    </property>
                    <property name="maximum">
-                    <number>5000</number>
+                    <number>100000</number>
                    </property>
                    <property name="singleStep">
                     <number>50</number>
@@ -913,6 +913,88 @@
                   </widget>
                  </item>
                  <item>
+                  <widget class="QPushButton" name="raceButton">
+                   <property name="sizePolicy">
+                    <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+                     <horstretch>0</horstretch>
+                     <verstretch>0</verstretch>
+                    </sizepolicy>
+                   </property>
+                   <property name="minimumSize">
+                    <size>
+                     <width>90</width>
+                     <height>36</height>
+                    </size>
+                   </property>
+                   <property name="maximumSize">
+                    <size>
+                     <width>16777215</width>
+                     <height>36</height>
+                    </size>
+                   </property>
+                   <property name="toolTip">
+                    <string>Race two algorithms side by side on the same input</string>
+                   </property>
+                   <property name="checkable">
+                    <bool>true</bool>
+                   </property>
+                   <property name="text">
+                    <string>Race</string>
+                   </property>
+                   <property name="icon">
+                    <iconset resource="resources/resource.qrc">
+                     <normaloff>:/icons/icons/sort-horizontal-svgrepo-com.svg</normaloff>:/icons/icons/sort-horizontal-svgrepo-com.svg</iconset>
+                   </property>
+                   <property name="iconSize">
+                    <size>
+                     <width>25</width>
+                     <height>25</height>
+                    </size>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QPushButton" name="compareButton">
+                   <property name="sizePolicy">
+                    <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+                     <horstretch>0</horstretch>
+                     <verstretch>0</verstretch>
+                    </sizepolicy>
+                   </property>
+                   <property name="minimumSize">
+                    <size>
+                     <width>90</width>
+                     <height>36</height>
+                    </size>
+                   </property>
+                   <property name="maximumSize">
+                    <size>
+                     <width>16777215</width>
+                     <height>36</height>
+                    </size>
+                   </property>
+                   <property name="toolTip">
+                    <string>Race all algorithms at once in a small grid</string>
+                   </property>
+                   <property name="checkable">
+                    <bool>true</bool>
+                   </property>
+                   <property name="text">
+                    <string>Compare all</string>
+                   </property>
+                   <property name="icon">
+                    <iconset resource="resources/resource.qrc">
+                     <normaloff>:/icons/icons/box-minimalistic-svgrepo-com.svg</normaloff>:/icons/icons/box-minimalistic-svgrepo-com.svg</iconset>
+                   </property>
+                   <property name="iconSize">
+                    <size>
+                     <width>25</width>
+                     <height>25</height>
+                    </size>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
                   <spacer name="horizontalSpacer">
                    <property name="orientation">
                     <enum>Qt::Horizontal</enum>
@@ -1081,7 +1163,7 @@
                        </size>
                       </property>
                       <property name="text">
-                       <string>Time: 0ms</string>
+                       <string>Sort time: …</string>
                       </property>
                      </widget>
                     </item>
