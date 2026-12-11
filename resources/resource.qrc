@@ -1,0 +1,12 @@
+<RCC>
+  <qresource prefix="icons">
+    <file>icons/pause-svgrepo-com.svg</file>
+    <file>icons/shuffle-svgrepo-com.svg</file>
+    <file>icons/box-minimalistic-svgrepo-com.svg</file>
+    <file>icons/play-svgrepo-com.svg</file>
+    <file>icons/restart-svgrepo-com.svg</file>
+    <file>icons/sort-horizontal-svgrepo-com.svg</file>
+    <file>icons/stopwatch-svgrepo-com.svg</file>
+    <file>icons/rewind-forward-svgrepo-com.svg</file>
+  </qresource>
+</RCC>
